@@ -1,0 +1,77 @@
+from pathlib import Path
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from statsmodels.tsa.seasonal import STL
+
+DATA_DIR = Path("data")
+ASSETS = ["SPY", "QQQ"]
+
+
+def analyze_and_show_chart(ticker: str):
+    file_path = DATA_DIR / f"{ticker}_daily.csv"
+    if not file_path.exists():
+        print(f"ไม่พบไฟล์ {file_path} กรุณารันโค้ดดึงข้อมูลก่อน")
+        return
+
+    df = pd.read_csv(file_path, index_col="Date", parse_dates=True)
+    monthly_close = df["Close"].resample("ME").last().dropna()
+
+    # แยกองค์ประกอบ Trend, Seasonal, Residual
+    stl = STL(monthly_close, period=12, robust=True)
+    result = stl.fit()
+
+    decomp_df = pd.DataFrame({
+        "Close": monthly_close,
+        "Trend": result.trend,
+        "Seasonal": result.seasonal,
+        "Residual": result.resid
+    })
+
+    # คำนวณค่าความแรงของ Trend และ Seasonal
+    var_resid = np.var(result.resid)
+    trend_strength = max(0, 1 - var_resid / np.var(result.trend + result.resid))
+    seasonal_strength = max(0, 1 - var_resid / np.var(result.seasonal + result.resid))
+
+    print("=" * 60)
+    print(f"สรุปผลการแยกองค์ประกอบ: {ticker} ({decomp_df.index.min().year}-{decomp_df.index.max().year})")
+    print(f"• Trend Strength    : {trend_strength:.4f}")
+    print(f"• Seasonal Strength : {seasonal_strength:.4f}")
+    print("=" * 60)
+    print(decomp_df.tail(6).round(2).to_string())
+    print("\n")
+
+    # วาดกราฟ 4 ชั้น (แสดงบนหน้าจออย่างเดียว ไม่บันทึกไฟล์ลงเครื่อง)
+    fig, axes = plt.subplots(4, 1, figsize=(12, 8), sharex=True)
+    fig.suptitle(f"{ticker} Time Series Decomposition", fontsize=14, fontweight="bold")
+
+    axes[0].plot(decomp_df.index, decomp_df["Close"], color="#1f77b4")
+    axes[0].set_ylabel("Close ($)")
+    axes[0].set_title("1. Observed Price", loc="left", fontsize=10)
+    axes[0].grid(True, linestyle="--", alpha=0.5)
+
+    axes[1].plot(decomp_df.index, decomp_df["Trend"], color="#ff7f0e")
+    axes[1].set_ylabel("Trend ($)")
+    axes[1].set_title("2. Trend", loc="left", fontsize=10)
+    axes[1].grid(True, linestyle="--", alpha=0.5)
+
+    axes[2].plot(decomp_df.index, decomp_df["Seasonal"], color="#2ca02c")
+    axes[2].axhline(0, color="black", linewidth=0.8, linestyle=":")
+    axes[2].set_ylabel("Seasonal ($)")
+    axes[2].set_title("3. Seasonal", loc="left", fontsize=10)
+    axes[2].grid(True, linestyle="--", alpha=0.5)
+
+    axes[3].bar(decomp_df.index, decomp_df["Residual"], width=20, color="#d62728", alpha=0.7)
+    axes[3].axhline(0, color="black", linewidth=0.8)
+    axes[3].set_ylabel("Residual ($)")
+    axes[3].set_title("4. Residual", loc="left", fontsize=10)
+    axes[3].grid(True, linestyle="--", alpha=0.5)
+
+    plt.xlabel("Year")
+    plt.tight_layout()
+    plt.show()  # คำสั่งนี้จะเปิดหน้าต่างกราฟขึ้นมาบนหน้าจอ
+
+
+if __name__ == "__main__":
+    for ticker in ASSETS:
+        analyze_and_show_chart(ticker)
